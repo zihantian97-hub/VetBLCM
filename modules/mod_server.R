@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 会话状态和操作流程；读取、拟合、敏感性分析、恢复、导出之间通过保存对象传递信息。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # Shiny 服务端：rv 保存会话状态，reactive 派生界面结果，observeEvent 响应明确操作；fit 是冻结的分析记录。
 app_server <- function(input,output,session) {
@@ -142,7 +142,7 @@ app_server <- function(input,output,session) {
     } else if(identical(page,"priors")) {
       if(is.null(rv$data)||is.null(rv$priors)) errors<-c(errors,tr("请先完成数据导入并建立先验表。","Import data and establish the prior table first.")) else {
         pop<-build_cross_tables(rv$data,rv$mode)$Population
-        prior_check_model<-if(all(c("uD","uH")%in%rv$priors$Parameter))"positive" else "independent"
+        prior_check_model<-prior_table_model(rv$priors)
         z<-tryCatch(resolve_priors(rv$priors,pop,prior_check_model),error=function(e)e)
         if(inherits(z,"error")) errors<-c(errors,conditionMessage(z)) else {
           p<-z$table;informative<-abs(p$Alpha-1)>1e-12|abs(p$Beta-1)>1e-12|p$Lower>0|p$Upper<1
@@ -162,7 +162,10 @@ app_server <- function(input,output,session) {
         design<-tryCatch(check_blcm_design(rv$data,rv$mode,input$model_type,metadata(),rv$populations),error=function(e)e)
         if(inherits(design,"error"))errors<-c(errors,conditionMessage(design)) else {errors<-c(errors,design$blockers);warnings<-c(warnings,design$warnings)}
         rp<-tryCatch(resolve_priors(rv$priors,build_cross_tables(rv$data,rv$mode)$Population,input$model_type),error=function(e)e)
-        if(inherits(rp,"error"))errors<-c(errors,paste0(tr("当前模型所需先验未通过：","Priors required by the selected model failed validation: "),conditionMessage(rp)))
+        if(inherits(rp,"error"))errors<-c(errors,paste0(tr("当前模型所需先验未通过：","Priors required by the selected model failed validation: "),conditionMessage(rp))) else {
+          lcv<-tryCatch(validate_label_constraint(rp,current_label_constraint()),error=function(e)e);if(inherits(lcv,"error"))errors<-c(errors,conditionMessage(lcv))
+          if(isTRUE(blcm_model_spec(input$model_type)$signed)&&induced_cov_skewed(live_induced_cov()))warnings<-c(warnings,tr("有符号协方差先验在条件独立点两侧高度不对称（u=0.5 不等于 Cov=0）；请核查诱导协方差先验。","The signed-covariance prior is strongly asymmetric around independence (u=0.5 is NOT Cov=0); inspect the induced covariance prior."))
+        }
       }
       if(!isTRUE(input$label_confirmed)||!nonblank(input$label_rationale %||% ""))errors<-c(errors,tr("请确认潜在感染类别解释，并填写外部证据或限制依据。","Confirm the latent infection-class interpretation and document its external evidence or restrictions."))
       if(identical(input$mcmc_mode,"final")&&(is.null(input$chains)||input$chains<4))errors<-c(errors,tr("Final模式至少使用4条链。","Final mode requires at least four chains."))
@@ -170,6 +173,7 @@ app_server <- function(input,output,session) {
     } else if(identical(page,"run")) {
       if(is.null(rv$fit)) errors<-c(errors,tr("尚未成功运行模型。请运行主模型或独立+正依赖模型。","No model has been fitted successfully. Run the primary model or the independent + positive models.")) else {
         if(!identical(rv$fit$model,input$model_type))errors<-c(errors,tr("当前显示的拟合结果与所选主模型不一致，请重新运行。","The fitted result does not match the selected primary model; rerun the model."))
+        if(!identical(rv$fit$label_constraint %||% "none",current_label_constraint()))errors<-c(errors,tr("当前标签约束与该拟合使用的约束不一致，请重新运行。","The current label constraint differs from the one used for this fit; rerun it."))
         cs<-tryCatch(settings(),error=function(e)e);if(inherits(cs,"error"))errors<-c(errors,conditionMessage(cs)) else if(!isTRUE(all.equal(cs,rv$fit$settings,check.attributes=FALSE)))errors<-c(errors,tr("当前MCMC设置与该拟合使用的设置不一致，请重新运行。","The current MCMC settings differ from those used for this fit; rerun it."))
         if(!identical(rv$fit$provenance$input_sha256,sha256(rv$data)))errors<-c(errors,tr("当前数据与该拟合使用的数据不一致，请重新运行。","The current data differ from those used for this fit; rerun it."))
         if(!isTRUE(all.equal(metadata(),rv$fit$metadata,check.attributes=FALSE)))errors<-c(errors,tr("研究信息或设计确认在拟合后发生变化，请重新运行模型。","Study metadata or design confirmations changed after fitting; rerun the model."))
@@ -246,6 +250,26 @@ app_server <- function(input,output,session) {
   qc<-shiny::reactive({shiny::req(rv$data);validate_blcm_data(rv$data,rv$mode)})
   cross<-shiny::reactive({shiny::req(rv$data);build_cross_tables(rv$data,rv$mode)})
   current_fit<-shiny::reactive({shiny::req(rv$fit);rv$fit})
+  # VetBLCM 2.0.0：标签约束默认 none（无该输入的旧测试/旧项目保持原行为）；诱导协方差先验按当前模型、先验与约束实时计算。
+  current_label_constraint<-shiny::reactive(input$label_constraint %||% "none")
+  prior_table_model<-function(p) {hasD<-"uD" %in% p$Parameter;hasH<-"uH" %in% p$Parameter;if(hasD&&hasH)"positive" else if(hasD)"positive_D" else if(hasH)"positive_H" else "independent"}
+  live_induced_cov<-shiny::reactive({
+    tryCatch({
+      shiny::req(rv$data,rv$priors);mt<-input$model_type %||% "positive"
+      if(blcm_model_spec(mt)$dependent) induced_covariance_priors(resolve_priors(rv$priors,cross()$Population,mt),model=mt,label_constraint=current_label_constraint(),n=8000,seed=817) else NULL
+    },error=function(e)NULL)
+  })
+  induced_cov_skewed<-function(z) !is.null(z)&&nrow(z)>0&&any(is.finite(z$Pr_positive)&(z$Pr_positive>.70|z$Pr_positive<.30))
+  induced_cov_notice<-function() {
+    mt<-input$model_type %||% "positive";z<-live_induced_cov()
+    if(!isTRUE(blcm_model_spec(mt)$signed)||!induced_cov_skewed(z)) return(NULL)
+    sk<-z[is.finite(z$Pr_positive)&(z$Pr_positive>.70|z$Pr_positive<.30),,drop=FALSE]
+    shiny::div(class="alert-box",shiny::strong(tr("有符号协方差先验在条件独立点两侧高度不对称（u=0.5 不等于 Cov=0）。","The signed-covariance prior is strongly asymmetric around independence (u=0.5 is NOT Cov=0).")),shiny::p(paste(sprintf("%s: Pr(Cov>0)=%.1f%%, u0=%.2f",sk$Parameter,100*sk$Pr_positive,sk$Median_u_at_zero),collapse="; ")),shiny::p(tr("请调整 uD/uH 先验（使 u0 附近有合理先验质量）或在报告中说明该先验的含义。","Adjust the uD/uH priors so that u0 carries sensible prior mass, or document what this prior implies.")))
+  }
+  output$induced_cov_prior_table<-shiny::renderTable({z<-live_induced_cov();shiny::req(!is.null(z),nrow(z)>0);z},digits=4)
+  output$signed_prior_notice<-shiny::renderUI(induced_cov_notice())
+  simple_html_table<-function(z) {z[]<-lapply(z,function(x) if(is.numeric(x)) signif(x,4) else x);shiny::tags$table(class="table table-condensed",shiny::tags$thead(shiny::tags$tr(lapply(names(z),shiny::tags$th))),shiny::tags$tbody(lapply(seq_len(nrow(z)),function(i)shiny::tags$tr(lapply(z[i,],function(v)shiny::tags$td(as.character(v)))))))}
+  output$prior_induced_cov_panel<-shiny::renderUI({z<-live_induced_cov();if(is.null(z)||!nrow(z))return(NULL);shiny::tagList(shiny::h4(tr("诱导协方差先验（由当前先验联合抽样）","Induced covariance prior (joint prior sampling)")),simple_html_table(z[,intersect(c("Parameter","Mean","Median","Q025","Q975","Pr_positive","Median_u_at_zero","Median_rho"),names(z)),drop=FALSE]),induced_cov_notice())})
   table_render<-function(expr) {
     quoted <- substitute(expr)
     evaluation_env <- parent.frame()
@@ -355,7 +379,7 @@ app_server <- function(input,output,session) {
     # Page 5: example priors carry complete simulated provenance; editor is populated by the priors observer.
     shiny::updateCheckboxInput(session,"priors_independent",value=TRUE);shiny::updateSelectInput(session,"prior_rationale_preset",selected="simulation")
     # Page 6: choose and document the simulated model setup explicitly.
-    shiny::updateSelectInput(session,"model_type",selected="positive");shiny::updateCheckboxInput(session,"label_confirmed",value=TRUE);shiny::updateSelectInput(session,"label_rationale_preset",selected="simulation")
+    shiny::updateSelectInput(session,"model_type",selected="positive");shiny::updateSelectInput(session,"label_constraint",selected="none");shiny::updateCheckboxInput(session,"label_confirmed",value=TRUE);shiny::updateSelectInput(session,"label_rationale_preset",selected="simulation")
     shiny::updateTextAreaInput(session,"label_rationale",value="SIMULATED EXAMPLE ONLY: latent-class labels are fixed by the data-generating mechanism and prespecified simulation parameters; this rationale cannot be transferred to real data.")
     shiny::updateCheckboxInput(session,"expert_override",value=FALSE);shiny::updateTextAreaInput(session,"override_rationale",value="Not applicable in the simulated example because three prespecified populations are available.")
     shiny::updateSelectInput(session,"mcmc_mode",selected="preview");shiny::updateNumericInput(session,"chains",value=4);shiny::updateNumericInput(session,"adapt",value=500);shiny::updateNumericInput(session,"burnin",value=1000);shiny::updateNumericInput(session,"iterations",value=2000);shiny::updateNumericInput(session,"thin",value=1);shiny::updateNumericInput(session,"seed",value=20260914)
@@ -416,7 +440,7 @@ app_server <- function(input,output,session) {
   output$population_table<-DT::renderDT({shiny::req(rv$populations);DT::datatable(rv$populations,rownames=FALSE,editable=list(target="cell",disable=list(columns=0)),options=list(dom="t",scrollX=TRUE),escape=TRUE)})
   shiny::observeEvent(input$population_table_cell_edit,{e<-input$population_table_cell_edit;d<-rv$populations;d[e$row,e$col+1]<-e$value;rv$populations<-d})
   output$prior_table<-table_render({shiny::req(rv$priors);rv$priors})
-  shiny::observeEvent(input$prior_upload,safe(function(){shiny::req(rv$data);p<-read_blcm_data(input$prior_upload$datapath);resolve_priors(p,cross()$Population,"positive");rv$priors<-p;shiny::updateSelectInput(session,"prior_parameter",choices=p$Parameter)}))
+  shiny::observeEvent(input$prior_upload,safe(function(){shiny::req(rv$data);p<-read_blcm_data(input$prior_upload$datapath);resolve_priors(p,cross()$Population,prior_table_model(p));rv$priors<-p;shiny::updateSelectInput(session,"prior_parameter",choices=p$Parameter)}))
   shiny::observeEvent(list(input$prior_parameter,rv$priors),{
     shiny::req(rv$priors);p<-rv$priors[rv$priors$Parameter==input$prior_parameter,,drop=FALSE];shiny::req(nrow(p)==1)
     shiny::updateSelectInput(session,"prior_type",selected=p$Prior_type)
@@ -444,11 +468,11 @@ app_server <- function(input,output,session) {
     else {final<-input$mcmc_mode=="final";shiny::updateNumericInput(session,"adapt",value=if(final)2000 else 500);shiny::updateNumericInput(session,"burnin",value=if(final)5000 else 1000);shiny::updateNumericInput(session,"iterations",value=if(final)10000 else 2000)}
   })
   run_models<-function(both=FALSE) safe(function(){
-    shiny::req(rv$data,rv$priors);assert(qc()$valid,paste(qc()$errors,collapse="\n"));mods<-if(both)c("independent","positive") else input$model_type
+    shiny::req(rv$data,rv$priors);assert(qc()$valid,paste(qc()$errors,collapse="\n"));dep_model<-if(identical(input$model_type,"independent"))"positive" else input$model_type;mods<-if(both)c("independent",dep_model) else input$model_type
     fits<-list();shiny::withProgress(message=tr("运行Bayesian模型","Running Bayesian model"),value=0,{
-      for(i in seq_along(mods)) {fits[[mods[i]]]<-run_blcm(rv$data,rv$priors,rv$mode,mods[i],settings(),metadata(),rv$populations,progress=function(msg)shiny::setProgress(value=(i-1)/length(mods),detail=msg));shiny::setProgress(value=i/length(mods))}
+      for(i in seq_along(mods)) {fits[[mods[i]]]<-run_blcm(rv$data,rv$priors,rv$mode,mods[i],settings(),metadata(),rv$populations,progress=function(msg)shiny::setProgress(value=(i-1)/length(mods),detail=msg),label_constraint=current_label_constraint());shiny::setProgress(value=i/length(mods))}
     })
-    rv$comparison<-if(both)fits else NULL;rv$fit<-fits[[if(both) if(input$model_type=="independent")"independent" else "positive" else input$model_type]];rv$sensitivity<-NULL;rv$scenarios<-list()
+    rv$comparison<-if(both)fits else NULL;rv$fit<-fits[[if(both) (if(input$model_type=="independent")"independent" else dep_model) else input$model_type]];rv$sensitivity<-NULL;rv$scenarios<-list()
     rv$status<-paste(tr("MCMC运行完成，下一步检查诊断。","MCMC completed. Review diagnostics next."),rv$fit$id)
   })
   # 按钮启动实际计算；页面跳转或切换语言不会重新拟合。
@@ -463,7 +487,7 @@ app_server <- function(input,output,session) {
   output$posterior_table<-table_render(current_fit()$summary)
   output$result_narrative<-shiny::renderUI({f<-current_fit();s<-analysis_status(f,rv$comparison,rv$sensitivity,review(),lang());shiny::div(class=paste("alert-box",paste0("status-",s$level)),shiny::strong(s$label),shiny::p(results_text(f,lang(),all(s$checks$Pass[s$checks$Required]))))})
   output$result_plot<-shiny::renderPlot(plot_blcm(current_fit(),"accuracy",language=lang()))
-  output$comparison_table<-table_render({shiny::req(rv$comparison);compare_models(rv$comparison$independent,rv$comparison$positive)})
+  output$comparison_table<-table_render({shiny::req(rv$comparison);dep_name<-comparison_dependent_name(rv$comparison);shiny::req(!is.na(dep_name));compare_models(rv$comparison$independent,rv$comparison[[dep_name]])})
   output$checklist<-table_render(review_checklist(current_fit(),rv$comparison,rv$sensitivity,review()))
   scenario_upload_info<-shiny::reactive({
     shiny::req(input$scenario_upload,rv$fit);f<-rv$fit
@@ -495,13 +519,14 @@ app_server <- function(input,output,session) {
   output$sample_flow_table<-table_render(sample_flow_table(publication_fit()))
   output$posterior_contrast_table<-table_render(posterior_contrasts(publication_fit()))
   output$stard_audit_table<-table_render(stard_blcm_reporting_audit(publication_fit(),rv$comparison,rv$sensitivity,review()))
-  save_current_analyte<-function(){m<-metadata();assert(nzchar(m$pathogen %||% ""),"Analyte name required");p<-rv$project;p[[m$pathogen]]<-list(metadata=m,data=rv$data,mode=rv$mode,priors=rv$priors,populations=rv$populations,model=input$model_type,settings=settings(),scenarios=rv$scenarios,review=review(),summary=if(!is.null(rv$fit))rv$fit$summary else NULL,fit=rv$fit,comparison=rv$comparison,sensitivity=rv$sensitivity);rv$project<-p;shiny::updateSelectInput(session,"saved_analyte",choices=names(p),selected=m$pathogen)}
+  save_current_analyte<-function(){m<-metadata();assert(nzchar(m$pathogen %||% ""),"Analyte name required");p<-rv$project;p[[m$pathogen]]<-list(metadata=m,data=rv$data,mode=rv$mode,priors=rv$priors,populations=rv$populations,model=input$model_type,label_constraint=current_label_constraint(),settings=settings(),scenarios=rv$scenarios,review=review(),summary=if(!is.null(rv$fit))rv$fit$summary else NULL,fit=rv$fit,comparison=rv$comparison,sensitivity=rv$sensitivity);rv$project<-p;shiny::updateSelectInput(session,"saved_analyte",choices=names(p),selected=m$pathogen)}
   shiny::observeEvent(input$save_analyte,safe(save_current_analyte))
   restore_analyte<-function(a){
     set_data(a$data,a$mode,a$priors,a$populations);shiny::updateSelectInput(session,"data_mode",selected=a$mode)
     for(k in names(a$metadata)) {v<-a$metadata[[k]];if(k %in% c("unit","purpose","procedures_comparable"))shiny::updateSelectInput(session,k,selected=v) else if(k=="samples_assessed")shiny::updateNumericInput(session,k,value=as.numeric(v)) else if(is.logical(v))shiny::updateCheckboxInput(session,k,value=v) else if(k %in% c("case_definition","label_rationale","override_rationale","t1_positive_rule","t2_positive_rule","exclusion_notes","sample_size_rationale"))shiny::updateTextAreaInput(session,k,value=v) else shiny::updateTextInput(session,k,value=v)}
     rv$fit<-a$fit;rv$comparison<-a$comparison;rv$sensitivity<-a$sensitivity;rv$scenarios<-a$scenarios %||% list()
     if(!is.null(a$model)) shiny::updateSelectInput(session,"model_type",selected=a$model)
+    shiny::updateSelectInput(session,"label_constraint",selected=a$label_constraint %||% "none")
     if(!is.null(a$settings)) {s<-do.call(mcmc_settings,a$settings);if(identical(input$mcmc_mode,s$mode)) update_mcmc_fields(s) else {rv$pending_settings<-s;shiny::updateSelectInput(session,"mcmc_mode",selected=s$mode)}}
     for(k in c("review_visual","review_ppc","review_sensitivity","review_sensitivity_failed","review_identifiability","review_results","review_agreement","review_publication","qc_reviewed")) shiny::updateCheckboxInput(session,k,value=FALSE)
     shiny::updateTextAreaInput(session,"review_notes",value=a$review$notes %||% "")

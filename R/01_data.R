@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 输入数据 → 质量检查 → 四格表 → 研究设计检查。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # 读取 Excel/CSV/TSV；Sample_ID、Population、Herd_ID 按标签保留，避免前导零丢失，并记录输入文件哈希。
 read_blcm_data <- function(path,sheet=1) {
@@ -89,7 +89,9 @@ check_blcm_design <- function(data,mode,model,metadata=list(),populations=NULL) 
   if(any(grepl("Mixed specimen",warnings))) blockers<-c(blockers,"Mixed specimen types are unsupported for final pooled inference / 基础模型不支持混合样品的正式合并推断")
   if(isTRUE(h$clustered)) blockers<-c(blockers,"Potential within-herd correlation; basic likelihood assumes independent observations / 存在群内聚集，基础模型未校正")
   if(!isTRUE(h$known)&&!isTRUE(metadata$independent_sampling)) blockers<-c(blockers,"Sampling independence not confirmed / 未确认抽样独立性")
-  if(model!="independent") {
+  spec<-blcm_model_spec(model)
+  if(spec$signed) warnings<-c(warnings,"Signed covariance uses Cov=(1-u)*L+u*U: u=0.5 is NOT conditional independence; inspect induced Cov prior (Pr(Cov>0)) / 有符号协方差采用 Cov=(1-u)*L+u*U：u=0.5 不等于条件独立，请核查诱导先验的 Pr(Cov>0)")
+  if(spec$dependent) {
     warnings<-c(warnings,"Two dependent tests are structurally non-identifiable without additional information, regardless of population count / 两种依赖检测无额外信息时结构不可识别，增加群体不能消除此问题")
     if(J<3 && !(isTRUE(metadata$expert_override)&&nzchar(metadata$override_rationale %||% ""))) blockers<-c(blockers,"Dependent model with <3 populations: expert review and documented prior justification required / 少于三个群体需记录专家复核及先验依据")
   }

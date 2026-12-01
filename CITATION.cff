@@ -2,7 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software, please cite this release."
 type: software
 title: "VetBLCM: Bayesian Latent Class Analysis for Veterinary Diagnostic Test Validation"
-version: 1.0.0
+version: 2.0.0
+date-released: 2026-12-01
 authors:
   - family-names: Tian
     given-names: Zihan
@@ -18,5 +19,3 @@ keywords:
   - diagnostic accuracy
   - imperfect reference standard
   - JAGS
-doi: 10.5281/zenodo.24002146
-date-released: 2026-11-06

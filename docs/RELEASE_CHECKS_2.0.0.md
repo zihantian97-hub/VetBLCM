@@ -1,0 +1,12 @@
+# Version 2.0.0 release checks
+
+Checked on 2026-12-01 in an independent Windows checkout using R 4.4.1, JAGS 4.3.1, rjags 4-16, Shiny 1.9.1 and testthat 3.2.1.1. The inherited `LC_ALL=C.UTF-8` was cleared before launching R.
+
+- `Rscript --vanilla scripts/run_tests.R` generated the missing simulated fitted-object fixtures. The independent and dependent recovery scripts passed their programmed checks. The complete simulated example ran the independent and positive-dependence models, two prior-sensitivity scenarios and report export. Example report generation emitted a bayesplot/ggplot2 warning about the deprecated `size` aesthetic for lines.
+- All 11 `testthat` files passed. The testthat summary reported 301 passing expectations, 0 failures, 0 warnings and 0 skips. It included 32 passing expectations in `test-core.R` and 122 in `test-v2-models.R`. These tests exercised the floating-point boundary, single-sided JAGS fits, positive Youden constraints, induced covariance priors and report export.
+- Nine server and workflow regression scripts exited successfully: `test_prior_editor_sync.R`, `test_launch_scope.R`, `test_project_downloads.R`, `test_local_export.R`, `test_publication_outputs.R`, `test_workflow_gating.R`, `test_sensitivity_upload_gate.R`, `test_reporting_integrity_server.R` and `test_workflow.R`, under `scripts/`. The [simulated workflow diagnostics](../validation/workflow_runs_20261201.csv) record the four preview fits. The positive-dependence, Weak and Alternative fits did not meet the programmed MCMC diagnostic targets.
+- The historical `scripts/test_app.R` exited with status 1 at `identical(input$project_name, "SIMULATED EXAMPLE ONLY")`. This reproduces the server-to-input read-back failure under `shiny::testServer` documented in the [1.0.0 release checks](RELEASE_CHECKS_1.0.0.md).
+- The 2.0.0 reader loaded a simulated positive-dependence fit saved from the `v1.0.0` tag. It treated the missing label constraint as `none` and generated Excel and HTML outputs. The saved draws retained their original SHA-256.
+- SHA-256 checks matched all 7 JAGS models, 13 R modules, 2 Shiny modules and 11 test files with the supplied 2.0.0 source. The release manifest inventories every other Git-tracked file and records its byte count and SHA-256.
+
+This verification covered local software regression and short simulated fits. Browser visual acceptance and a new run of the full 7×20 repeated simulation were outside its scope.

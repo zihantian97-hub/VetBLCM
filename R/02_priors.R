@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 先验参数转换、截断分布及证据字段整理。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # 将 alpha/beta 或 mean/ESS 转为 Beta 先验，计算截断后的实际均值、标准差及分位数。ESS 在这里采用 alpha+beta 的浓度约定。
 make_beta_prior <- function(alpha=NULL,beta=NULL,mean=NULL,ess=NULL,lower=0,upper=1) {
@@ -24,7 +24,7 @@ prior_template <- function(populations) {
 }
 # 依模型筛选并排序参数，验证 Prev 与群体名称一一对应；返回 JAGS 所需的形状、上下界及可审计先验表。
 resolve_priors <- function(priors,populations,model="independent") {
-  need<-c("Se1","Sp1","Se2","Sp2",paste0("Prev[",seq_along(populations),"]"),if(model!="independent") c("uD","uH"))
+  need<-c("Se1","Sp1","Se2","Sp2",paste0("Prev[",seq_along(populations),"]"),blcm_model_spec(model)$u_params)
   assert(is.data.frame(priors)&&all(c("Parameter","Prior_type") %in% names(priors)),"Invalid prior table / 先验表格式错误")
   assert(!anyDuplicated(priors$Parameter),"Duplicate prior parameters / 先验参数重复")
   assert(all(need %in% priors$Parameter),paste("Missing priors:",paste(setdiff(need,priors$Parameter),collapse=",")))
@@ -49,9 +49,48 @@ resolve_priors <- function(priors,populations,model="independent") {
 sample_beta_prior <- function(prior,n) {
   qbeta(runif(n,pbeta(prior$lower,prior$alpha,prior$beta),pbeta(prior$upper,prior$alpha,prior$beta)),prior$alpha,prior$beta)
 }
-# 按固定种子生成先验抽样，仅用于显示和检查；不会把这些值作为观测数据。
-sample_priors <- function(priors,n=4000,seed=817) {
+# VetBLCM 2.0.0：校验正 Youden 标签约束是否与准确度先验截断上界相容（Se+Sp>1 需要 upper 之和大于 1）。
+validate_label_constraint <- function(prior,label_constraint="none") {
+  assert(is.character(label_constraint)&&length(label_constraint)==1L&&label_constraint %in% blcm_label_constraints(),paste("Unknown label constraint / 未知标签约束:",paste(label_constraint,collapse=",")))
+  if(label_constraint %in% c("youden_t1","youden_both")) assert(prior$upper[1]+prior$upper[2]>1+1e-12,"Youden constraint Se1+Sp1>1 is incompatible with accuracy upper bounds / 正Youden约束 Se1+Sp1>1 与先验截断上界冲突")
+  if(label_constraint %in% c("youden_t2","youden_both")) assert(prior$upper[3]+prior$upper[4]>1+1e-12,"Youden constraint Se2+Sp2>1 is incompatible with accuracy upper bounds / 正Youden约束 Se2+Sp2>1 与先验截断上界冲突")
+  invisible(label_constraint)
+}
+# 在 Se+Sp>1 的条件下对一对独立截断 Beta 先验做批量拒绝抽样，得到与 JAGS dinterval 约束一致的联合先验抽样。
+sample_youden_pair <- function(pa,pb,n) {
+  got<-matrix(numeric(),0,2);batch<-max(10000L,4L*n)
+  for(b in seq_len(200L)) {
+    cand<-cbind(sample_beta_prior(pa,batch),sample_beta_prior(pb,batch));got<-rbind(got,cand[cand[,1]+cand[,2]>1,,drop=FALSE])
+    if(nrow(got)>=n) return(got[seq_len(n),,drop=FALSE])
+  }
+  stop("Youden label constraint leaves negligible joint prior mass / 正Youden约束下联合先验质量过小",call.=FALSE)
+}
+# 按固定种子生成先验抽样，仅用于显示和检查；不会把这些值作为观测数据。label_constraint 非 none 时返回满足 Se+Sp>1 的联合先验抽样。
+sample_priors <- function(priors,n=4000,seed=817,label_constraint="none") {
+  validate_label_constraint(priors,label_constraint)
   with_seed(seed,function() {
-    p<-priors$summary;out<-sapply(seq_len(nrow(p)),function(i) sample_beta_prior(as.list(p[i,]),n));colnames(out)<-p$Parameter;out
+    p<-priors$summary;out<-sapply(seq_len(nrow(p)),function(i) sample_beta_prior(as.list(p[i,]),n));colnames(out)<-p$Parameter
+    if(label_constraint=="none") return(out)
+    pairs<-c(if(label_constraint %in% c("youden_t1","youden_both")) list(c(1,2)),if(label_constraint %in% c("youden_t2","youden_both")) list(c(3,4)))
+    for(pr in pairs) out[,pr]<-sample_youden_pair(as.list(p[pr[1],]),as.list(p[pr[2],]),n)
+    out
   })
+}
+# VetBLCM 2.0.0：由先验联合抽样（含 Youden 约束）诱导出 CovD/CovH 的先验分布；u0 为条件独立 (Cov=0) 对应的位置参数。
+# 注意 u 的对称先验并不意味着 Cov 对称：高 Se/Sp 时 signed 模型的先验质量会强烈偏向正相关。
+induced_covariance_priors <- function(priors,model="positive",label_constraint="none",n=20000,seed=817) {
+  spec<-blcm_model_spec(model)
+  empty<-data.frame(Parameter=character(),Support=character(),Mean=numeric(),Median=numeric(),SD=numeric(),Q025=numeric(),Q975=numeric(),Pr_positive=numeric(),Pr_negative=numeric(),Median_u_at_zero=numeric(),Mean_rho=numeric(),Median_rho=numeric(),stringsAsFactors=FALSE)
+  if(!spec$dependent) return(empty)
+  pr<-sample_priors(priors,n=n,seed=seed,label_constraint=label_constraint)
+  one<-function(name,p1,p2,u,mode) {
+    b<-covariance_bounds(p1,p2);cv<-scaled_covariance(p1,p2,u,signed=identical(mode,"signed"))
+    width<-b[,2]-b[,1];u0<-if(identical(mode,"signed")) ifelse(width>0,-b[,1]/width,NA_real_) else rep(0,length(u))
+    den<-sqrt(p1*(1-p1)*p2*(1-p2));rho<-ifelse(den>0,cv/den,NA_real_)
+    data.frame(Parameter=name,Support=if(identical(mode,"signed")) "signed [L,U]" else "positive [0,U]",Mean=mean(cv),Median=stats::median(cv),SD=stats::sd(cv),Q025=unname(stats::quantile(cv,.025)),Q975=unname(stats::quantile(cv,.975)),Pr_positive=mean(cv>0),Pr_negative=mean(cv<0),Median_u_at_zero=stats::median(u0,na.rm=TRUE),Mean_rho=mean(rho,na.rm=TRUE),Median_rho=stats::median(rho,na.rm=TRUE),stringsAsFactors=FALSE)
+  }
+  out<-list()
+  if(spec$covD!="none") out$CovD<-one("CovD",pr[,"Se1"],pr[,"Se2"],pr[,"uD"],spec$covD)
+  if(spec$covH!="none") out$CovH<-one("CovH",1-pr[,"Sp1"],1-pr[,"Sp2"],pr[,"uH"],spec$covH)
+  res<-do.call(rbind,out);rownames(res)<-NULL;res
 }

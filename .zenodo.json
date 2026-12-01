@@ -1,8 +1,8 @@
 {
   "title": "VetBLCM: Bayesian Latent Class Analysis for Veterinary Diagnostic Test Validation",
-  "description": "Local R/Shiny/JAGS software for Bayesian latent class evaluation of two diagnostic tests across multiple populations without a perfect gold standard. Version 1.0.0 archives the existing 0.1.10 statistical implementation with source code, bilingual instructions, simulated example inputs, dependency lock file and automated tests. Empirical study data and saved posterior draws are not included.",
+  "description": "Local R/Shiny/JAGS software for Bayesian latent class evaluation of two diagnostic tests across multiple populations without a perfect gold standard. Version 2.0.0 adds single-sided conditional-dependence models, an optional positive Youden-index label constraint, induced covariance-prior diagnostics and a floating-point-safe signed-covariance parameterization, together with source code, bilingual instructions, simulated example inputs, dependency lock file and automated tests. Empirical study data and saved posterior draws are not included.",
   "upload_type": "software",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "license": "MIT",
   "creators": [
     {

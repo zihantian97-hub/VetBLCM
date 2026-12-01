@@ -1,6 +1,7 @@
 # 中文模型注释：D=潜在感染类，H=潜在非感染类；Se/Sp 为诊断敏感性/特异性。
 # 输入 Y[j,1:4] 为群体 j 的 11、10、01、00 四格计数，N[j] 为该群体纳入数。
 # 准确度与依赖参数在群体间共用，只有 Prev[j] 按群体变化；此假设必须有研究依据。
+# VetBLCM 2.0.0：新增可选正 Youden 指数标签约束（youden*_cutoff=1 强制 Se+Sp>1；=-1 不施加约束）。
 
 # Independent implementation of Branscum et al. (2005), section 3.2.
 # Fixed cell order: ++, +-, -+, --. No gold standard is assumed.
@@ -13,6 +14,9 @@ model {
   Sp1 <- accuracy[2]
   Se2 <- accuracy[3]
   Sp2 <- accuracy[4]
+  # 可选正 Youden 指数标签约束：cutoff=1 时强制 Se+Sp>1，cutoff=-1 时不施加约束（Se+Sp 恒大于 -1）。
+  youden1_ind ~ dinterval(Se1 + Sp1, youden1_cutoff)
+  youden2_ind ~ dinterval(Se2 + Sp2, youden2_cutoff)
   CovD <- 0
   CovH <- 0
   # 感染类：T1/T2 阳性边际为 Se1/Se2。

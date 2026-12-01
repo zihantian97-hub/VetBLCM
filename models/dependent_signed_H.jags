@@ -1,0 +1,42 @@
+# 中文模型注释：D=潜在感染类，H=潜在非感染类；Se/Sp 为诊断敏感性/特异性。
+# 单侧有符号条件依赖（仅非感染类）：CovH 取完整可行区间 [LH,UH]，CovD 固定为 0。
+# 输入 Y[j,1:4] 为群体 j 的 11、10、01、00 四格计数，N[j] 为该群体纳入数。
+# uH 是可行协方差区间的位置参数，不是 Pearson 相关系数；先验参数 uH 位于 alpha/beta 索引 J+5（此模型不含 uD）。
+# 凸组合 CovH=(1-uH)*LH+uH*UH 保证落在 [LH,UH]；uH=0.5 并不等于条件独立，Cov=0 位于 uH0=-LH/(UH-LH)，
+# 随 Sp1/Sp2 变化；高特异性时对称 u 先验会强烈偏向正相关，请核查诱导 CovH 先验。
+# 即使 CovD=0，两项检测、自由的 CovH 仍存在 1 维连续不可识别脊。
+# VetBLCM 2.0.0：新增可选正 Youden 指数标签约束（youden*_cutoff=1 强制 Se+Sp>1；=-1 不施加约束）。
+
+# Single-sided signed dependence in the non-infected class only (VetBLCM 2.0.0).
+model {
+  for (t in 1:4) {
+    accuracy[t] ~ dbeta(alpha[t], beta[t]) T(lower[t], upper[t])
+  }
+  Se1 <- accuracy[1]
+  Sp1 <- accuracy[2]
+  Se2 <- accuracy[3]
+  Sp2 <- accuracy[4]
+  # 可选正 Youden 指数标签约束：cutoff=1 时强制 Se+Sp>1，cutoff=-1 时不施加约束。
+  youden1_ind ~ dinterval(Se1 + Sp1, youden1_cutoff)
+  youden2_ind ~ dinterval(Se2 + Sp2, youden2_cutoff)
+  uH ~ dbeta(alpha[J+5],beta[J+5]) T(lower[J+5],upper[J+5])
+  LH <- max(-(1-Sp1)*(1-Sp2),-Sp1*Sp2)
+  UH <- min((1-Sp1)*Sp2,Sp1*(1-Sp2))
+  CovD <- 0
+  CovH <- (1-uH)*LH + uH*UH
+  qD[1] <- Se1*Se2
+  qD[2] <- Se1*(1-Se2)
+  qD[3] <- (1-Se1)*Se2
+  qD[4] <- (1-Se1)*(1-Se2)
+  qH[1] <- (1-Sp1)*(1-Sp2)+CovH
+  qH[2] <- (1-Sp1)*Sp2-CovH
+  qH[3] <- Sp1*(1-Sp2)-CovH
+  qH[4] <- Sp1*Sp2+CovH
+  for (j in 1:J) {
+    Prev[j] ~ dbeta(alpha[j+4],beta[j+4]) T(lower[j+4],upper[j+4])
+    for (k in 1:4) {
+      prob[j,k] <- Prev[j]*qD[k]+(1-Prev[j])*qH[k]
+    }
+    Y[j,1:4] ~ dmulti(prob[j,1:4],N[j])
+  }
+}

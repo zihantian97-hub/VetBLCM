@@ -3,6 +3,7 @@
 # 准确度与依赖参数在群体间共用，只有 Prev[j] 按群体变化；此假设必须有研究依据。
 # uD/uH 是可行协方差区间的位置参数，不是 Pearson 相关系数。
 # 两项检测、两个自由类内协方差一般不能仅凭似然识别；正确计算不等于消除了先验依赖。
+# VetBLCM 2.0.0：新增可选正 Youden 指数标签约束（youden*_cutoff=1 强制 Se+Sp>1；=-1 不施加约束）。
 
 # Branscum et al. (2005) 3.3.3; positive feasible covariance parameterization.
 # This two-test model remains structurally non-identifiable from likelihood alone.
@@ -15,6 +16,9 @@ model {
   Sp1 <- accuracy[2]
   Se2 <- accuracy[3]
   Sp2 <- accuracy[4]
+  # 可选正 Youden 指数标签约束：cutoff=1 时强制 Se+Sp>1，cutoff=-1 时不施加约束。
+  youden1_ind ~ dinterval(Se1 + Sp1, youden1_cutoff)
+  youden2_ind ~ dinterval(Se2 + Sp2, youden2_cutoff)
   uD ~ dbeta(alpha[J+5],beta[J+5]) T(lower[J+5],upper[J+5])
   uH ~ dbeta(alpha[J+6],beta[J+6]) T(lower[J+6],upper[J+6])
   # 非负协方差：上界来自四格非负约束，c=u*U，u 位于 [0,1]。

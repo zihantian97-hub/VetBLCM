@@ -1,8 +1,8 @@
 # VetBLCM
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24002146.svg)](https://doi.org/10.5281/zenodo.24002146)
+当前发布 / Current release · [VetBLCM 2.0.0](https://github.com/zihantian97-hub/VetBLCM/releases/tag/v2.0.0)
 
-Archived release: [Version 1.0.0](https://github.com/zihantian97-hub/VetBLCM/releases/tag/v1.0.0) · [Zenodo record](https://zenodo.org/records/24002146). The DOI identifies the fixed release; the main branch may receive documentation updates.
+1.0.0 存档 / Version 1.0.0 archive · [GitHub Release](https://github.com/zihantian97-hub/VetBLCM/releases/tag/v1.0.0) · [Zenodo record](https://zenodo.org/records/24002146) · [![Zenodo DOI for version 1.0.0](https://zenodo.org/badge/DOI/10.5281/zenodo.24002146.svg)](https://doi.org/10.5281/zenodo.24002146)
 
 Bayesian Latent Class Analysis for Veterinary Diagnostic Test Validation
 
@@ -10,13 +10,11 @@ Bayesian Latent Class Analysis for Veterinary Diagnostic Test Validation
 
 Local R + Shiny + JAGS software with switchable Chinese/English UI and HTML reports. Each analyte is analysed separately. No study data are sent to a cloud service.
 
-**Version 1.0.0** · Authors: Tian Zihan; Aizhen Guo; Yingyu Chen · License: MIT
+当前为 **2.0.0 版本**。在 1.0.0 基础上完成统计模型与数值稳健性升级：（1）将有符号依赖模型 `dependent_signed.jags` 的协方差参数化修正为凸组合 `Cov = (1-u)*L + u*U`，消除 IEEE-754 双精度下 `u = 1` 时 `L + u*(U-L)` 可能略超上界导致负概率的隐患；（2）新增四个单侧条件依赖模型（`positive_D`、`positive_H`、`signed_D`、`signed_H`），支持仅在感染类或仅在非感染类放开协方差（共 7 个模型）；（3）新增可选正 Youden 指数潜类标签约束（`label_constraint = "none" | "youden_t1" | "youden_t2" | "youden_both"`，即 `Se + Sp > 1`），通过 JAGS `dinterval` 实施并严格同步条件化联合先验抽样；（4）新增诱导协方差先验诊断（`induced_covariance_priors()`，报告 `Pr(Cov > 0)`、条件独立位置 `u0 = -L/(U-L)` 及隐含相关系数）与偏斜/标签对称性自动复核提示。详见 `CHANGELOG.md` 和 `docs/CHANGES_2.0.0.md`。
 
-本版本将既有 0.1.10 代码整理为公开存档版本 1.0.0；R、Shiny 和 JAGS 模型源码未变更。包含完整应用源码、运行说明、依赖锁文件、模拟输入和自动化测试；不含论文实测数据、已保存后验抽样或历史生成报告。复现论文数值结果还需相应研究数据、先验、群体定义及运行配置。
+This is **VetBLCM 2.0.0**, upgrading the statistical models and diagnostics over 1.0.0: (1) `dependent_signed.jags` now computes signed covariance as the convex combination `Cov = (1-u)*L + u*U` instead of `L + u*(U-L)`, eliminating IEEE-754 boundary overshoot above `U` at `u = 1`; (2) four single-sided conditional-dependence models (`positive_D`, `positive_H`, `signed_D`, `signed_H`) are added alongside `independent`, `positive`, and `signed` (7 models total); (3) optional positive Youden-index label constraints (`label_constraint = "none" | "youden_t1" | "youden_t2" | "youden_both"`, enforcing `Se + Sp > 1`) are implemented in every JAGS model via `dinterval` with matched conditional joint prior sampling; and (4) induced covariance-prior diagnostics (`Pr(Cov > 0)`, `u0 = -L/(U-L)`, implied correlation) and automatic asymmetry/label-switching review flags are integrated across diagnostics, UI, Excel, and HTML reports. See `CHANGELOG.md` and `docs/CHANGES_2.0.0.md`.
 
-This public archival release packages the existing 0.1.10 implementation as version 1.0.0. The R/Shiny and JAGS model sources are unchanged. It includes application source, instructions, the dependency lock file, simulated inputs and automated tests. Empirical study data, saved posterior draws and historical generated reports are not included. Reproducing a study's numerical results additionally requires its data, priors, population definitions and run configuration.
-
-See [REPRODUCIBILITY.md](REPRODUCIBILITY.md), [CHANGELOG.md](CHANGELOG.md), and [CITATION.cff](CITATION.cff). Historical version numbers in source comments and dated audit documents describe the implementation's provenance.
+详见 / See [Reproducibility](REPRODUCIBILITY.md), [Citation](CITATION.cff) and [2.0.0 release checks](docs/RELEASE_CHECKS_2.0.0.md).
 
 ## 启动 / Start
 
@@ -53,7 +51,7 @@ shiny::runApp(".", host = "127.0.0.1")
 2. 导入逐样品 Excel/CSV 或分群体四格表 / Import sample data or grouped counts.
 3. 检查编码、重复、缺失、零格、群内聚集和样品类型 / Review QC and design.
 4. 记录群体定义和独立来源的先验 / Document populations and independently sourced priors.
-5. 运行独立与正依赖主模型；在第10页直接上传 Alternative 并运行 Weak/Alternative 敏感性情景 / Fit the primary models, then upload Alternative priors directly on Page 10 and run Weak/Alternative sensitivity scenarios.
+5. 运行独立与所选依赖模型（支持 `independent`、`positive`、`positive_D`、`positive_H`、`signed`、`signed_D`、`signed_H` 及可选正 Youden 标签约束）；在第10页直接上传 Alternative 并运行 Weak/Alternative 敏感性情景 / Fit the primary models (7 dependence options plus optional positive Youden label constraint), then upload Alternative priors directly on Page 10 and run Weak/Alternative sensitivity scenarios.
 6. 检查诊断、PPC、后验形态及科学解释 / Review diagnostics, fit and interpretation.
 7. 优先由R直接保存完整分析到本地项目目录；网页下载仅作备用 / Prefer direct R-to-filesystem saving; browser downloads are fallback.
 
@@ -118,7 +116,9 @@ This example deliberately leaves study metadata incomplete, so it must remain ex
 - PPA、NPA、overall agreement、kappa是对照一致性指标，不是真实DSe/DSp。
 - 两种依赖检测即使有≥3个群体，仍可能结构不可识别。MCMC收敛不代表参数已由数据识别。
 - Preview不用于正式报告。Final只表示计算设置，不自动认证结果。
-- 高级有符号依赖允许负协方差，但试点模拟显示部分负协方差覆盖不足，必须进行充分的先验和设计审阅。
+- 高级有符号依赖允许负协方差，且 `u = 0.5` 不代表条件独立（`Cov = 0` 位于 `u0 = -L/(U-L)`）；高准确度时对称 `u` 先验会把大部分质量放在正相关一侧，必须核查诱导协方差先验与 `Pr(Cov > 0)`，并进行充分的先验和设计审阅。
+- 单侧依赖模型（`*_D`、`*_H`）仍存在 1 维连续不可识别脊，不能消除两检测 BLCM 的结构不可识别性。
+- 可选正 Youden 约束（`Se + Sp > 1`）是防止潜类标签翻转的最小约束，比 `Se > 0.5 & Sp > 0.5` 更弱，不会排斥 `Sp < 0.5` 的筛查检测；但仍属于科学假设，需在研究设计中记录依据。
 - 简单模型不校正群内聚集、样品异质性或抽样权重；有这些问题时应调整研究设计或使用另外验证的方法。
 - 项目JSON保存配置和已保存摘要；恢复后需重新拟合。每次完整分析包内的RDS保存实际draws和敏感性运行，可原样读取复核。
 
@@ -126,13 +126,13 @@ See `docs/USER_GUIDE.md`, `docs/STATISTICAL_SPECIFICATION.md`, `docs/METHOD_PROV
 
 ## 验证 / Validation
 
-```r
-source("scripts/run_tests.R", encoding = "UTF-8")
-# CLI: Rscript scripts/run_validation.R 20
+```text
+Rscript --vanilla scripts/run_tests.R
 ```
 
-以下为保留的历史回归脚本；本版本运行结果及未通过项见 `docs/RELEASE_CHECKS_1.0.0.md`。
-Historical regression scripts (see the release-check document for current results and outstanding checks):
+测试入口会在缺失时生成模拟夹具。The test runner generates simulated fixtures when they are missing.
+
+无需重复模拟即可运行软件回归 / Software regression without rerunning the pilot:
 
 ```text
 Rscript --vanilla scripts/test_app.R
@@ -155,8 +155,8 @@ The repeated simulation is a pilot: 7 scenarios × 20 replicates. Failed converg
 - `models/`: readable JAGS likelihoods.
 - `modules/`: UI and server calls to the analysis API.
 - `examples/`: two Excel templates and clearly labelled simulated datasets.
-- `reports/example_analysis/`: generated by `scripts/run_example.R`; not included in the source archive.
+- `reports/example_analysis/`: local output generated by `scripts/run_example.R`.
 - `tests/`, `validation/`: actual tests and simulation evidence.
-- `docs/RELEASE_CHECKS_1.0.0.md`: current release checks and outstanding verification.
+- `docs/RELEASE_CHECKS_2.0.0.md`: current release checks and verification scope.
 
 MVP scope excludes clustering models, Ct likelihoods, forced prevalence ordering, T3 models and simulation-based sample-size planning. CmdStanR cross-validation is optional and is not a required dependency. No regulatory endorsement or automatic publication approval is claimed.

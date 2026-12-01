@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 论文辅助输出：后验差值、样本流程、报告规范映射和标准化摘要。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # Publication-oriented outputs derived from completed single-analyte fits.
 # These functions do not alter the fitted BLCM, priors, likelihood or MCMC draws.
@@ -105,17 +105,17 @@ stard_blcm_reporting_audit <- function(fit, comparison = NULL, sensitivity = NUL
     add("Indeterminate results", "Report handling of equivocal, invalid and missing results", all(vapply(c("equivocal_handling","invalid_handling","missing_handling"),function(k)nonblank_value(m[[k]]),logical(1))), paste("Equivocal:",m$equivocal_handling %||% "","; Invalid:",m$invalid_handling %||% "","; Missing:",m$missing_handling %||% "")),
     add("Latent condition", "Define the latent target condition independently of T1/T2", nonblank_value(m$case_definition), m$case_definition %||% ""),
     add("Populations", "Define populations independently of current test results", isTRUE(m$grouping_independent)&&!is.null(fit$populations)&&nrow(fit$populations)>=2, paste(fit$cross$Population,collapse=", ")),
-    add("Model", "Report likelihood, conditional-dependence assumptions and constant-accuracy assumptions", nonblank_value(fit$model), paste("Model:",fit$model,"; populations:",nrow(fit$cross))),
+    add("Model", "Report likelihood, conditional-dependence assumptions and constant-accuracy assumptions", nonblank_value(fit$model), paste("Model:",fit$model,"; label constraint:",fit$label_constraint %||% "none","; populations:",nrow(fit$cross))),
     add("Priors", "Report priors, sources, uncertainty and applicability", priors_documented(fit$priors$table), if(priors_documented(fit$priors$table)) "Required prior documentation fields recorded; scientific adequacy requires author review / 必需先验说明字段已记录，科学合理性仍需审核。" else "Prior documentation missing or incomplete; review required / 先验说明缺失或不完整，需审核。"),
     add("Computation", "Report software, MCMC settings and convergence diagnostics", !is.null(fit$settings)&&!is.null(fit$diagnostics), paste(fit$provenance$R,"; JAGS",fit$provenance$JAGS)),
     add("Accuracy results", "Report DSe/DSp and 95% credible intervals", all(c("Se1","Sp1","Se2","Sp2")%in%fit$summary$Parameter), "Posterior summary exported."),
     add("Prevalence", "Report latent prevalence by population with uncertainty", any(grepl("^Prev",fit$summary$Parameter)), paste(sum(grepl("^Prev",fit$summary$Parameter)),"population prevalence estimates")),
-    add("Dependence", "Report dependence parameters when dependence is modelled", fit$model=="independent"||all(c("CovD","CovH")%in%fit$summary$Parameter), if(fit$model=="independent")"Conditional-independence model" else "CovD/CovH exported"),
+    add("Dependence", "Report dependence parameters when dependence is modelled", !blcm_model_spec(fit$model)$dependent||all(blcm_model_spec(fit$model)$cov_params%in%fit$summary$Parameter), if(!blcm_model_spec(fit$model)$dependent)"Conditional-independence model" else paste(paste(blcm_model_spec(fit$model)$cov_params,collapse="/"),"exported")),
     add("Model checking", "Report convergence and posterior predictive/model-fit assessment", isTRUE(fit$diagnostics$acceptable)&&!is.null(fit$ppc), paste("MCMC acceptable:",fit$diagnostics$acceptable,"; PPC draws:",fit$ppc$n_draws)),
     add("Sensitivity analysis", "Assess sensitivity to priors/model assumptions", {
       current<-!is.null(sensitivity)&&identical(sensitivity$main_id,fit$id);failures<-if(current)sensitivity$failures %||% data.frame()else data.frame();requested<-if(current)sensitivity$requested %||% character()else character();current&&length(requested)>=2&&!nrow(failures)&&isTRUE(review$sensitivity)
     }, if(is.null(sensitivity))"Not run" else {bad<-if(length(sensitivity$fits %||% list()))names(sensitivity$fits)[!vapply(sensitivity$fits,function(x)isTRUE(x$diagnostics$acceptable),logical(1))]else character();paste0(length(sensitivity$requested %||% character())," scenarios requested; diagnostic warnings: ",if(length(bad))paste(bad,collapse=", ")else"none")}),
-    add("Model comparison", "When scientifically relevant, compare dependence assumptions", !is.null(comparison)&&all(c("independent","positive")%in%names(comparison)), if(is.null(comparison))"Not run" else paste(names(comparison),collapse=", ")),
+    add("Model comparison", "When scientifically relevant, compare dependence assumptions", !is.null(comparison)&&"independent"%in%names(comparison)&&length(setdiff(names(comparison),"independent"))>=1L, if(is.null(comparison))"Not run" else paste(names(comparison),collapse=", ")),
     add("Limitations", "Discuss non-identifiability, prior dependence, clustering and generalisability", isTRUE(review$identifiability)||fit$model=="independent", paste(known_limitations(),collapse=" | "))
   )
   do.call(rbind,out)
@@ -143,6 +143,7 @@ analysis_publication_summary <- function(fit, comparison = NULL, sensitivity = N
     Analysis_ID = fit$id,
     Started = fit$started,
     Model = fit$model,
+    Label_Constraint = as.character(fit$label_constraint %||% "none"),
     N = sum(fit$cross$N),
     Populations = nrow(fit$cross),
     DSe1_Median=se1$Median,DSe1_Lower=se1$Lower,DSe1_Upper=se1$Upper,

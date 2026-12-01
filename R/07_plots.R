@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 统计图形及完整参数诊断图导出。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # 统一绘图入口，使用保存的拟合结果绘制准确度、患病率、链、先验、PPC 等；语言选择只影响展示。
 plot_blcm <- function(fit,type=c("observed","accuracy","density","prevalence","trace","prior","ppc","correlation","autocorrelation","sensitivity","comparison"),parameter="Se1",sensitivity=NULL,comparison=NULL,language="en") {
@@ -15,10 +15,9 @@ plot_blcm <- function(fit,type=c("observed","accuracy","density","prevalence","t
     return(ggplot2::ggplot(d,ggplot2::aes(Population,N,fill=Cell))+ggplot2::geom_col(position="dodge")+ggplot2::labs(title=if(zh) "各群体检测组合" else "Observed test combinations"))
   }
   if(type=="prior") {
-    pr<-sample_priors(fit$priors)
+    pr<-sample_priors(fit$priors,label_constraint=fit$label_constraint %||% "none");spec<-blcm_model_spec(fit$model)
     if(parameter %in% c("CovD","CovH")) {
-      if(parameter=="CovD") {b<-covariance_bounds(pr[,"Se1"],pr[,"Se2"]);u<-pr[,"uD"]} else {b<-covariance_bounds(1-pr[,"Sp1"],1-pr[,"Sp2"]);u<-pr[,"uH"]}
-      pv<-if(fit$model=="positive") u*b[,2] else b[,1]+u*(b[,2]-b[,1])
+      pv<-if(parameter=="CovD") scaled_covariance(pr[,"Se1"],pr[,"Se2"],pr[,"uD"],signed=identical(spec$covD,"signed")) else scaled_covariance(1-pr[,"Sp1"],1-pr[,"Sp2"],pr[,"uH"],signed=identical(spec$covH,"signed"))
     } else pv<-pr[,parameter]
     d<-rbind(data.frame(Value=pv,Distribution=if(zh) "先验" else "Prior"),data.frame(Value=m[,parameter],Distribution=if(zh) "后验" else "Posterior"))
     return(ggplot2::ggplot(d,ggplot2::aes(Value,colour=Distribution))+ggplot2::geom_density(linewidth=.8)+ggplot2::labs(title=parameter,y=if(zh) "密度" else "Density"))

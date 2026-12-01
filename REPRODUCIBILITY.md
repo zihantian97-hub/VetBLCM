@@ -17,9 +17,13 @@ On Windows, `launch_app.bat` or `launch_app.ps1` can also launch the app. Python
 Rscript --vanilla scripts/run_tests.R
 ```
 
-The test entry point generates the simulated fitted objects required by the tests when they are absent. A first run therefore performs MCMC and report generation before the tests. For subsequent runs, existing generated fixtures are reused. To regenerate them, use a fresh extracted source directory. On Windows, do not set the Unix-only locale value `LC_ALL=C.UTF-8`; use the system UTF-8 locale.
+The test runner generates missing simulated fitted-object fixtures under `validation/` and `reports/example_analysis/`. The initial run includes MCMC and report generation. `tests/testthat/test-v2-models.R` also fits the new 2.0.0 models with JAGS. On Windows, clear an inherited `LC_ALL=C.UTF-8` before launching R.
 
-Current check results and the outstanding historical Shiny mock-session test are documented in `docs/RELEASE_CHECKS_1.0.0.md`.
+See [2.0.0 release checks](docs/RELEASE_CHECKS_2.0.0.md) for test results and the verification scope.
+
+## Seven models and the label constraint
+
+`run_blcm(model = )` accepts `independent`, `positive`, `positive_D`, `positive_H`, `signed`, `signed_D`, `signed_H`. `run_blcm(label_constraint = )` accepts `none`, `youden_t1`, `youden_t2`, `youden_both`. Both choices are recorded in `analysis_settings.json`, `analysis_summary.csv/json` and the frozen fit. `model_used.jags` always holds the exact model text that ran.
 
 ## Complete simulated example
 
@@ -31,10 +35,10 @@ This fits independent and positive-dependence models and performs prior sensitiv
 
 ## Reproducing an empirical analysis
 
-论文数值复现还需提供：用于该分析的逐样品数据或分群体四格表、检测编码和纳入排除规则、群体定义、先验参数及来源、所选依赖结构、MCMC设置和随机种子、敏感性分析配置，以及原始结果对应的软件版本。输出中的 `analysis_settings.json`、`model_used.jags`、`sessionInfo.txt` 和 `analysis.rds` 用于核对实际运行。
+论文数值复现还需提供：用于该分析的逐样品数据或分群体四格表、检测编码和纳入排除规则、群体定义、先验参数及来源、所选依赖结构与标签约束、MCMC设置和随机种子、敏感性分析配置，以及原始结果对应的软件版本。输出中的 `analysis_settings.json`、`model_used.jags`、`sessionInfo.txt` 和 `analysis.rds` 用于核对实际运行。
 
-本公开包包含软件和模拟示例，不包含论文实测数据。若仅发布本包，论文应表述为“分析软件源代码及运行说明已公开”，不能仅凭该存档声称论文全部数值结果均可复现。
+本公开包包含软件和模拟示例，不包含论文实测数据。若仅发布本包，论文应表述为“分析软件源代码及运行说明已公开”，不能仅凭该存档声称论文全部数值结果均可复现。2.0.0 与 1.0.0 的后验结果不应逐位比较：有符号依赖模型的协方差参数化已改为凸组合，且 JAGS 模型文本增加了 Youden 约束节点。
 
 ## Distribution contents
 
-Generated reports, saved posterior draws, runtime logs and private working notes are omitted. Historical structured validation summaries remain for provenance. Historical references to omitted generated files can be reproduced with the associated scripts; they are not files guaranteed to be present in this source distribution. See `release_manifest.json` for the exact archived file list and SHA-256 hashes.
+Generated reports, saved posterior draws, runtime logs and private working notes are omitted from the public package. Historical structured validation summaries remain for provenance. See `release_manifest.json` for the file list and SHA-256 hashes of a built release.

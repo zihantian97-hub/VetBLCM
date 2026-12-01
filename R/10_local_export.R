@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 本地目录选择、完整导出、ZIP 和文件完整性校验。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # 清理文件夹名称中的非法字符和 Windows 保留名，避免研究名称成为无效路径。
 sanitize_path_component <- function(x, fallback = "VetBLCM_Project", max_chars = 80L) {

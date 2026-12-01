@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 模型比较、先验敏感性和报告审阅；不会用检查表修改后验结果。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # 先核对输入哈希，再并列独立与依赖模型摘要；中位数差与区间重叠是描述性比较，不是模型优劣的自动判决。
 compare_models <- function(independent,dependent) {
@@ -30,7 +30,7 @@ run_prior_sensitivity <- function(fit,scenarios,progress=function(message) invis
   results<-list();tables<-list();failures<-empty_df()
   for(i in seq_along(scenarios)) {
     name<-names(scenarios)[i];progress(paste("Scenario / 情景:",name));s<-fit$settings;s$seed<-s$seed+1000*i
-    r<-tryCatch(run_blcm(fit$data,scenarios[[i]],mode=fit$mode,model=fit$model,settings=s,metadata=fit$metadata,populations=fit$populations,progress=progress),error=function(e)e)
+    r<-tryCatch(run_blcm(fit$data,scenarios[[i]],mode=fit$mode,model=fit$model,settings=s,metadata=fit$metadata,populations=fit$populations,progress=progress,label_constraint=fit$label_constraint %||% "none"),error=function(e)e)
     if(inherits(r,"error")) {failures<-rbind(failures,data.frame(Message=paste(name,conditionMessage(r))));next}
     results[[name]]<-r;tab<-r$summary;tab$Scenario<-name;tab$Diagnostics_pass<-r$diagnostics$acceptable;tab$Median_change<-tab$Median-fit$summary$Median[match(tab$Parameter,fit$summary$Parameter)];tab$Width_change<-(tab$Upper-tab$Lower)-(fit$summary$Upper-fit$summary$Lower)[match(tab$Parameter,fit$summary$Parameter)];tables[[name]]<-tab
   }
@@ -83,11 +83,11 @@ review_checklist <- function(fit,comparison=NULL,sensitivity=NULL,review=list())
     nonweak<-!is_weak_prior_scenario(pp,fit)
     changed&&nonweak&&all(nzchar(trimws(z$Rationale[abs(z$Alpha-main$Alpha)>1e-12|abs(z$Beta-main$Beta)>1e-12|abs(z$Lower-main$Lower)>1e-12|abs(z$Upper-main$Upper)>1e-12])))
   },logical(1)))
-  compar_ok<-!is.null(comparison)&&all(vapply(comparison,function(x) inherits(x,"vetblcm_fit")&&identical(x$provenance$input_sha256,fit$provenance$input_sha256)&&x$settings$mode=="final"&&x$diagnostics$acceptable,logical(1)))&&all(c("independent","positive") %in% names(comparison))
+  compar_ok<-!is.null(comparison)&&"independent" %in% names(comparison)&&length(setdiff(names(comparison),"independent"))>=1L&&all(vapply(comparison,function(x) inherits(x,"vetblcm_fit")&&identical(x$provenance$input_sha256,fit$provenance$input_sha256)&&x$settings$mode=="final"&&x$diagnostics$acceptable,logical(1)))
   req<-c("project_name","pathogen","t1","t2","specimen","target_population","source_population","unit","purpose","case_definition","comparator_reference","t1_positive_rule","t2_positive_rule","equivocal_handling","invalid_handling","missing_handling","exclusion_notes","sample_size_rationale")
   metadata_ok<-all(vapply(req,function(k) nonblank(m[[k]] %||% ""),logical(1)))
   pop_ok<-!is.null(fit$populations)&&all(c("Definition","Rationale","Prior_source") %in% names(fit$populations))&&all(vapply(fit$populations[c("Definition","Rationale","Prior_source")],nonblank,logical(1)))
-  checks<-c(Metadata=metadata_ok,Population_definitions=pop_ok,Design_assumptions=!length(fit$design$blockers),Priors_independent=prior_independent,Priors_documented=prior_documented,Final_mode=fit$settings$mode=="final",Four_chains=length(fit$draws)>=4,Adaptation=fit$adapted,Rhat_ESS=fit$diagnostics$acceptable,Class_interpretation=isTRUE(m$label_confirmed)&&nonblank(m$label_rationale %||% ""),Independent_and_dependent=compar_ok,Sensitivity_completed=sensitivity_completed,Weak_scenario=weak_present,Plausible_alternative=alternative_present,Sensitivity_failed_scenarios_reviewed=sensitivity_failed_reviewed,Sensitivity_all_diagnostics_pass=sensitivity_diagnostics_all_pass,PPC_completed=!is.null(fit$ppc),Visual_pathology_review=isTRUE(review$visual)&&nonblank(review$notes %||% ""),Prior_sensitivity_review=isTRUE(review$sensitivity),PPC_review=isTRUE(review$ppc),Dependent_prior_justification=fit$model=="independent"||(isTRUE(review$identifiability)&&nonblank(review$notes %||% "")),Sources_and_model_code=nzchar(fit$model_code)&&nzchar(fit$provenance$model_sha256))
+  checks<-c(Metadata=metadata_ok,Population_definitions=pop_ok,Design_assumptions=!length(fit$design$blockers),Priors_independent=prior_independent,Priors_documented=prior_documented,Final_mode=fit$settings$mode=="final",Four_chains=length(fit$draws)>=4,Adaptation=fit$adapted,Rhat_ESS=fit$diagnostics$acceptable,Class_interpretation=isTRUE(m$label_confirmed)&&nonblank(m$label_rationale %||% ""),Independent_and_dependent=compar_ok,Sensitivity_completed=sensitivity_completed,Weak_scenario=weak_present,Plausible_alternative=alternative_present,Sensitivity_failed_scenarios_reviewed=sensitivity_failed_reviewed,Sensitivity_all_diagnostics_pass=sensitivity_diagnostics_all_pass,PPC_completed=!is.null(fit$ppc),Visual_pathology_review=isTRUE(review$visual)&&nonblank(review$notes %||% ""),Prior_sensitivity_review=isTRUE(review$sensitivity),PPC_review=isTRUE(review$ppc),Dependent_prior_justification=!blcm_model_spec(fit$model)$dependent||(isTRUE(review$identifiability)&&nonblank(review$notes %||% "")),Sources_and_model_code=nzchar(fit$model_code)&&nzchar(fit$provenance$model_sha256))
   checks<-c(checks,Sample_flow_documented=sample_flow_documented(fit))
   required<-rep(TRUE,length(checks));names(required)<-names(checks);required["Sensitivity_all_diagnostics_pass"]<-FALSE
   data.frame(Check=names(checks),Pass=unname(checks),Required=unname(required),stringsAsFactors=FALSE)
@@ -97,7 +97,7 @@ review_checklist <- function(fit,comparison=NULL,sensitivity=NULL,review=list())
 analysis_status <- function(fit,comparison=NULL,sensitivity=NULL,review=list(),language="en") {
   checks<-review_checklist(fit,comparison,sensitivity,review)
   severe<-!fit$diagnostics$acceptable || length(fit$design$blockers)>0
-  caution<-length(fit$diagnostics$flags)>0 || fit$model!="independent" || !all(checks$Pass)
+  caution<-length(fit$diagnostics$flags)>0 || blcm_model_spec(fit$model)$dependent || !all(checks$Pass)
   level<-if(severe)"red" else if(caution)"yellow" else "green"
   zh<-language=="zh"
   label<-switch(level,

@@ -1,7 +1,7 @@
 Package: VetBLCM
 Title: Local Bayesian Latent Class Diagnostic Evaluation
-Version: 1.0.0
-Authors@R: c(person("Zihan", "Tian", role = "aut"), person("Aizhen", "Guo", role = "aut"), person("Yingyu", "Chen", role = "aut"))
+Version: 2.0.0
+Authors@R: c(person("Zihan", "Tian", role = c("aut", "cre")), person("Aizhen", "Guo", role = "aut"), person("Yingyu", "Chen", role = "aut"))
 Description: Auditable two-test multiple-population diagnostic evaluation with explicit prior dependence, data checks, MCMC diagnostics and reproducible bilingual reports.
 License: MIT + file LICENSE
 Encoding: UTF-8

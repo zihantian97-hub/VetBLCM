@@ -1,6 +1,6 @@
-# 中文注释版 / Annotated source — VetBLCM 0.1.10
+# 中文注释版 / Annotated source — VetBLCM 2.0.0
 # 独立于 JAGS 的概率函数；供模拟与概率合法性检查使用。
-# 本次仅增加说明；统计行为与已验证的 0.1.10 相同。
+# 2.0.0：见 CHANGELOG.md 与 docs/CHANGES_2.0.0.md（有符号协方差凸组合、单侧依赖模型、可选正Youden标签约束、诱导协方差先验诊断）。
 
 # Bernoulli 协方差的完整可行范围：L=max(-p1*p2,-(1-p1)*(1-p2))，U=min(p1*(1-p2),(1-p1)*p2)。
 covariance_bounds <- function(p1,p2) {
@@ -30,3 +30,10 @@ simulate_blcm <- function(n,prevalence,Se1,Sp1,Se2,Sp2,CovD=0,CovH=0,seed=2301,p
   d<-data.frame(Population=populations,y,check.names=FALSE);names(d)[2:5]<-colnames(p);attr(d,"simulated")<-TRUE;d
 }
 
+
+# VetBLCM 2.0.0：按位置参数 u∈[0,1] 构造协方差。signed 用凸组合 (1-u)*L+u*U（IEEE-754 下不会越出 [L,U]）；否则 u*U。
+scaled_covariance <- function(p1,p2,u,signed=FALSE) {
+  assert(length(u)>0L&&all(is.finite(u))&&all(u>=0&u<=1),"Position parameter u must be in [0,1] / 位置参数 u 必须在 [0,1]")
+  b <- covariance_bounds(p1,p2);assert(length(u) %in% c(1L,nrow(b)),"Covariance dimensions differ")
+  if(isTRUE(signed)) (1-u)*b[,1]+u*b[,2] else u*b[,2]
+}
